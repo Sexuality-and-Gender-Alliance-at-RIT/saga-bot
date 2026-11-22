@@ -128,12 +128,12 @@ class PronounRoles(commands.Cog):
     # --- Slash Commands ---
     pronoun_group = app_commands.Group(
         name="pronoun",
-        description="Set, list, or remove custom pronoun roles.",
+        description="Set, add, list, or remove custom pronoun roles.",
     )
 
     @pronoun_group.command(
         name="set",
-        description="Add a pronoun role (run again to add multiple pronoun sets).",
+        description="Set your pronoun role (replaces any existing pronoun roles you have).",
     )
     @app_commands.rename(object_pronoun="object")
     @app_commands.describe(
@@ -187,6 +187,88 @@ class PronounRoles(commands.Cog):
                 await interaction.followup.send(embed=embed, ephemeral=True)
                 return
 
+            old_pronoun_roles = [
+                r
+                for r in interaction.user.roles
+                if self._is_pronoun_role(interaction.guild, r)
+                and r.id != target_role.id
+            ]
+            await self._remove_pronoun_roles(interaction.user, old_pronoun_roles)
+
+            if target_role not in interaction.user.roles:
+                await interaction.user.add_roles(
+                    target_role, reason="Member pronoun role"
+                )
+        except discord.Forbidden:
+            embed = make_embed(
+                title="Permission Denied",
+                description="I was blocked from creating or assigning that role. Check my role position and **Manage Roles** permission.",
+            )
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            return
+
+        embed = make_embed(
+            title="Pronoun Role Set",
+            description=f"**Role:** {target_role.mention} (`{target_role.name}`)",
+        )
+        await interaction.followup.send(embed=embed)
+
+    @pronoun_group.command(
+        name="add",
+        description="Add a pronoun role without removing your existing pronoun roles.",
+    )
+    @app_commands.rename(object_pronoun="object")
+    @app_commands.describe(
+        subject="Subject pronoun (e.g. She, He, They)",
+        object_pronoun="Object pronoun (e.g. Her, Him, Them)",
+        possessive="Possessive pronoun (e.g. Hers, His, Theirs)",
+    )
+    async def pronoun_add(
+        self,
+        interaction: discord.Interaction,
+        subject: str,
+        object_pronoun: str,
+        possessive: str,
+    ) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            embed = make_embed(
+                title="Server Only",
+                description="Pronoun roles can only be assigned inside a server.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        if not interaction.guild.me.guild_permissions.manage_roles:
+            embed = make_embed(
+                title="Missing Permission",
+                description="I need the **Manage Roles** permission to create and assign pronoun roles.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        role_name = self._format_pronoun_role(subject, object_pronoun, possessive)
+        if not role_name:
+            embed = make_embed(
+                title="Invalid Pronouns",
+                description=(
+                    "Each pronoun must be 1–20 letters (apostrophes and hyphens allowed, no spaces or slashes).\n"
+                    "Example: `/pronoun add subject: They object: Them possessive: Theirs`"
+                ),
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        await interaction.response.defer()
+
+        try:
+            target_role, err = await self._get_or_create_pronoun_role(
+                interaction.guild, role_name, interaction.user
+            )
+            if err or not target_role:
+                embed = make_embed(title="Role Hierarchy Error", description=err)
+                await interaction.followup.send(embed=embed, ephemeral=True)
+                return
+
             if target_role in interaction.user.roles:
                 embed = make_embed(
                     title="Already Assigned",
@@ -196,7 +278,7 @@ class PronounRoles(commands.Cog):
                 return
 
             await interaction.user.add_roles(
-                target_role, reason="Member pronoun role"
+                target_role, reason="Additional member pronoun role"
             )
         except discord.Forbidden:
             embed = make_embed(
@@ -206,23 +288,9 @@ class PronounRoles(commands.Cog):
             await interaction.followup.send(embed=embed, ephemeral=True)
             return
 
-        active_roles = [
-            r
-            for r in interaction.user.roles
-            if self._is_pronoun_role(interaction.guild, r) and r.id != target_role.id
-        ]
-        active_roles.append(target_role)
-        active_summary = ", ".join(r.mention for r in active_roles)
-
         embed = make_embed(
             title="Pronoun Role Added",
-            description=(
-                f"**Added:** {target_role.mention} (`{target_role.name}`)\n"
-                f"**Your Pronouns:** {active_summary}"
-            ),
-        )
-        embed.set_footer(
-            text="Run /pronoun set again to add more, or /pronoun remove to remove one."
+            description=f"**Added:** {target_role.mention} (`{target_role.name}`)",
         )
         await interaction.followup.send(embed=embed)
 
@@ -368,7 +436,7 @@ class PronounRoles(commands.Cog):
             description="\n".join(lines),
         )
         embed.set_footer(
-            text="Use /pronoun set to equip one (or stack multiple), or /pronoun remove to clear yours."
+            text="Use /pronoun set or /pronoun add to equip one, or /pronoun remove to clear yours."
         )
         await interaction.response.send_message(embed=embed)
 

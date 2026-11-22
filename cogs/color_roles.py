@@ -352,4 +352,226 @@ class ColorRoles(commands.Cog):
         if not interaction.guild:
             embed = make_embed(
                 title="Server Only",
-                description="This command can only
+                description="This command can only be used inside a server.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        color_roles = sorted(
+            [
+                role
+                for role in interaction.guild.roles
+                if role.name.lower().startswith(ROLE_PREFIX)
+            ],
+            key=lambda r: r.name.lower(),
+        )
+
+        if not color_roles:
+            embed = make_embed(
+                title="Server Color Roles",
+                description=(
+                    "No color roles have been created yet.\n"
+                    "Use `/color set` with a hex code (like `#d17bff`) or color name (like `red`) to create the first one."
+                ),
+            )
+            await interaction.response.send_message(embed=embed)
+            return
+
+        lines: list[str] = []
+        total_len = 0
+        shown = 0
+        for role in color_roles:
+            hex_str = f"#{role.color.value:06X}"
+            member_count = len(role.members)
+            member_label = "member" if member_count == 1 else "members"
+            line = f"• {role.mention} — `{hex_str}` ({member_count} {member_label})"
+
+            if total_len + len(line) + 1 > 3800:
+                remaining = len(color_roles) - shown
+                lines.append(f"*...and {remaining} more color roles.*")
+                break
+
+            lines.append(line)
+            total_len += len(line) + 1
+            shown += 1
+
+        embed = make_embed(
+            title=f"Existing Color Roles ({len(color_roles)})",
+            description="\n".join(lines),
+        )
+        embed.set_footer(text="Use /color set <name or hex> to equip one, or /color remove to clear yours.")
+        await interaction.response.send_message(embed=embed)
+
+    @color_group.command(
+        name="set",
+        description="Get a color role using a hex code (e.g. #d17bff) or color name (e.g. red).",
+    )
+    @app_commands.describe(
+        color="A hex code (like #d17bff), a color name (like red), or an existing color role name."
+    )
+    async def color_set(
+        self, interaction: discord.Interaction, color: str
+    ) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            embed = make_embed(
+                title="Server Only",
+                description="Color roles can only be assigned inside a server.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        if not interaction.guild.me.guild_permissions.manage_roles:
+            embed = make_embed(
+                title="Missing Permission",
+                description="I need the **Manage Roles** permission to create and assign color roles.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        await interaction.response.defer()
+
+        # First check if the user typed the name of an already-existing server color role
+        cleaned_input = self._strip_role_prefix(color)
+        existing_match = discord.utils.find(
+            lambda r: r.name.lower() == f"{ROLE_PREFIX}{cleaned_input.lower()}",
+            interaction.guild.roles,
+        )
+
+        if existing_match:
+            target_role = existing_match
+            hex_code = f"#{target_role.color.value:06X}"
+            discord_color = target_role.color
+        else:
+            resolved = await self._resolve_color_request(color)
+            if not resolved:
+                embed = make_embed(
+                    title="Invalid Color",
+                    description=(
+                        f"Could not recognize `{color}`.\n"
+                        "Enter a valid hex code (such as `#d17bff`), a common color name (such as `red` or `blue`), "
+                        "or an existing color from `/color list`."
+                    ),
+                )
+                await interaction.followup.send(embed=embed, ephemeral=True)
+                return
+
+            role_name, hex_code = resolved
+            discord_color = self._to_discord_color(hex_code)
+            target_role = discord.utils.find(
+                lambda r: r.name.lower() == role_name.lower(),
+                interaction.guild.roles,
+            )
+
+        try:
+            if target_role:
+                if target_role >= interaction.guild.me.top_role:
+                    embed = make_embed(
+                        title="Role Hierarchy Error",
+                        description=f"The role **{target_role.name}** is above my highest role, so I cannot assign it.",
+                    )
+                    await interaction.followup.send(embed=embed, ephemeral=True)
+                    return
+                if not existing_match and target_role.color != discord_color:
+                    await target_role.edit(color=discord_color, reason="Syncing color role hex")
+            else:
+                target_role = await interaction.guild.create_role(
+                    name=role_name,
+                    color=discord_color,
+                    reason=f"Requested by {interaction.user}",
+                )
+                desired_pos = max(1, interaction.guild.me.top_role.position - 1)
+                try:
+                    await target_role.edit(positions={target_role: desired_pos})
+                except (discord.Forbidden, discord.HTTPException):
+                    pass
+
+            await self._cleanup_previous_color_roles(
+                interaction.user, keep_role_id=target_role.id
+            )
+            if target_role not in interaction.user.roles:
+                await interaction.user.add_roles(target_role, reason="Member color role")
+
+        except discord.Forbidden:
+            embed = make_embed(
+                title="Permission Denied",
+                description="I was blocked from creating or assigning that role. Check my role position and **Manage Roles** permission.",
+            )
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            return
+
+        embed = make_embed(
+            title="Color Role Updated",
+            description=(
+                f"**Role:** {target_role.mention} (`{target_role.name}`)\n"
+                f"**Hex:** `{hex_code.upper()}`"
+            ),
+        )
+        await interaction.followup.send(embed=embed)
+
+    @color_group.command(
+        name="remove",
+        description="Remove yourself from your current color role.",
+    )
+    async def color_remove(self, interaction: discord.Interaction) -> None:
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            embed = make_embed(
+                title="Server Only",
+                description="This command can only be used inside a server.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        if not interaction.guild.me.guild_permissions.manage_roles:
+            embed = make_embed(
+                title="Missing Permission",
+                description="I need the **Manage Roles** permission to remove color roles.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        removed = await self._cleanup_previous_color_roles(interaction.user)
+        if removed:
+            embed = make_embed(
+                title="Color Role Removed",
+                description=f"Removed **{', '.join(removed)}** from your profile.",
+            )
+        else:
+            embed = make_embed(
+                title="No Color Role",
+                description="You don't currently have a `color:` role assigned.",
+            )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @color_group.command(
+        name="preview",
+        description="Check what role name and hex code a color resolves to without applying it.",
+    )
+    @app_commands.describe(
+        color="A hex code (like #d17bff) or a common color name (like red or blue)."
+    )
+    async def color_preview(
+        self, interaction: discord.Interaction, color: str
+    ) -> None:
+        await interaction.response.defer(ephemeral=True)
+        resolved = await self._resolve_color_request(color)
+        if not resolved:
+            embed = make_embed(
+                title="Invalid Color",
+                description=f"`{color}` is not a recognized color name or valid hex code.",
+            )
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            return
+
+        role_name, hex_code = resolved
+        embed = make_embed(
+            title="Color Preview",
+            description=(
+                f"**Role Name:** `{role_name}`\n"
+                f"**Hex Code:** `{hex_code.upper()}`"
+            ),
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+async def setup(bot: commands.Bot) -> None:
+    await bot.add_cog(ColorRoles(bot))
