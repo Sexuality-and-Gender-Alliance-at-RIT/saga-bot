@@ -160,7 +160,7 @@ class DeadMansSwitch(commands.Cog):
                 role,
                 view_channel=True,
                 read_message_history=True,
-                reason=f"Dead man's switch triggered: {reason}",
+                reason=f"Dead man's switch triggered: {reason[:200]}",
             )
         except discord.Forbidden:
             print(
@@ -410,6 +410,84 @@ class DeadMansSwitch(commands.Cog):
             ),
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @deadman_group.command(
+        name="emergency",
+        description="Immediately trigger the dead man's switch early to unlock the recovery channel.",
+    )
+    @app_commands.describe(
+        reason="Optional explanation for why the switch is being activated early."
+    )
+    async def deadman_emergency(
+        self,
+        interaction: discord.Interaction,
+        reason: app_commands.Range[str, 1, 500] | None = None,
+    ) -> None:
+        if not interaction.guild:
+            return
+
+        cfg = self.configs.get(str(interaction.guild.id))
+        if not cfg:
+            embed = make_embed(
+                title="Not Configured",
+                description="No dead man's switch is currently configured for this server.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        if not self._can_manage_switch(interaction, cfg):
+            embed = make_embed(
+                title="Access Denied",
+                description="Only the monitored user or the Server Owner can trigger this switch early.",
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        if cfg.get("triggered"):
+            embed = make_embed(
+                title="Already Triggered",
+                description=(
+                    f"This switch has already triggered and unlocked <#{cfg['channel_id']}> "
+                    f"for <@&{cfg['role_id']}>."
+                ),
+            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+
+        await interaction.response.defer(ephemeral=True)
+
+        monitored_id = int(cfg["monitored_user_id"])
+        if interaction.user.id == monitored_id:
+            trigger_reason = "Emergency early activation by monitored user."
+        else:
+            trigger_reason = f"Emergency early activation by Server Owner ({interaction.user.mention})."
+
+        cleaned_reason = reason.strip() if reason and reason.strip() else None
+        if cleaned_reason:
+            trigger_reason += f"\n> **Note:** {cleaned_reason}"
+
+        triggered = await self._trigger_switch(interaction.guild, trigger_reason)
+        if not triggered:
+            embed = make_embed(
+                title="Emergency Trigger Failed",
+                description=(
+                    "I could not unlock the recovery channel. Run `/deadman test` to verify "
+                    "that the channel, role, and permissions are still valid."
+                ),
+            )
+            await interaction.followup.send(embed=embed, ephemeral=True)
+            return
+
+        note_preview = f"\n**Note Included:** {cleaned_reason}" if cleaned_reason else ""
+        embed = make_embed(
+            title="Emergency Activation Complete",
+            description=(
+                f"The dead man's switch has been triggered early.\n"
+                f"**Unlocked Channel:** <#{cfg['channel_id']}>\n"
+                f"**Notified Role:** <@&{cfg['role_id']}>{note_preview}"
+            ),
+        )
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @deadman_group.command(
         name="checkin",
