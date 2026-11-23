@@ -625,7 +625,7 @@ class DeadMansSwitch(commands.Cog):
             embed = make_embed(
                 title="Self-Test Passed",
                 description=(
-                    f"Everything is healthy. If triggered, I can grant {role.mention} "
+                    f"Everything is clear. If activated, I will grant {role.mention} "
                     f"access to {channel.mention} and notify them."
                 ),
             )
