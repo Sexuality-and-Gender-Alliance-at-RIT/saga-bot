@@ -555,36 +555,5 @@ class ColorRoles(commands.Cog):
             )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @color_group.command(
-        name="preview",
-        description="Check what role name and hex code a color resolves to without applying it.",
-    )
-    @app_commands.describe(
-        color="A hex code (like #d17bff) or a common color name (like red or blue)."
-    )
-    async def color_preview(
-        self, interaction: discord.Interaction, color: str
-    ) -> None:
-        await interaction.response.defer(ephemeral=True)
-        resolved = await self._resolve_color_request(color)
-        if not resolved:
-            embed = make_embed(
-                title="Invalid Color",
-                description=f"`{color}` is not a recognized color name or valid hex code.",
-            )
-            await interaction.followup.send(embed=embed, ephemeral=True)
-            return
-
-        role_name, hex_code = resolved
-        embed = make_embed(
-            title="Color Preview",
-            description=(
-                f"**Role Name:** `{role_name}`\n"
-                f"**Hex Code:** `{hex_code.upper()}`"
-            ),
-        )
-        await interaction.followup.send(embed=embed, ephemeral=True)
-
-
 async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(ColorRoles(bot))
