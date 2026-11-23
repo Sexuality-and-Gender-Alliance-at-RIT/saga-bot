@@ -221,6 +221,18 @@ class ColorRoles(commands.Cog):
         if self.session and not self.session.closed:
             await self.session.close()
 
+    async def cog_app_command_error(
+        self, interaction: discord.Interaction, error: app_commands.AppCommandError
+    ) -> None:
+        embed = make_embed(
+            title="Color Command Error",
+            description=f"Something went wrong:\n```{error}```",
+        )
+        if interaction.response.is_done():
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+
     def _strip_role_prefix(self, raw_input: str) -> str:
         """Normalize spacing and strip an optional leading 'color:' prefix."""
         cleaned = " ".join(raw_input.strip().split())
@@ -399,7 +411,7 @@ class ColorRoles(commands.Cog):
             title=f"Existing Color Roles ({len(color_roles)})",
             description="\n".join(lines),
         )
-        embed.set_footer(text="Use /color set <name or hex> to equip one, or /color remove to clear yours.")
+        embed.set_footer(text="Use /color set <name or hex> to add one, or /color remove to clear one.")
         await interaction.response.send_message(embed=embed)
 
     @color_group.command(
@@ -480,10 +492,11 @@ class ColorRoles(commands.Cog):
                     reason=f"Requested by {interaction.user}",
                 )
                 desired_pos = max(1, interaction.guild.me.top_role.position - 1)
-                try:
-                    await target_role.edit(positions={target_role: desired_pos})
-                except (discord.Forbidden, discord.HTTPException):
-                    pass
+                if desired_pos > 1:
+                    try:
+                        await target_role.edit(position=desired_pos)
+                    except Exception:
+                        pass
 
             await self._cleanup_previous_color_roles(
                 interaction.user, keep_role_id=target_role.id
