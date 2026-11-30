@@ -27,8 +27,8 @@ services:
           if git pull --ff-only; then
             AFTER=$(git rev-parse HEAD)
             if [ "$$BEFORE" != "$$AFTER" ]; then
-              echo "New commit ($$AFTER). Rebuilding sagaweb..."
-              docker compose -p saga-website up -d --build --no-deps sagaweb
+              echo "New commit ($$AFTER). Rebuilding saga discord bot..."
+              docker compose -p saga-bot up -d --build --no-deps saga-bot
             fi
           fi
           sleep 300
