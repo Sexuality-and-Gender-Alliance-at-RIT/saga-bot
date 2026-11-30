@@ -9,3 +9,25 @@ services:
     volumes:
       - ./data:/app/data
       - ./cogs:/app/cogs
+
+  sbot-git-sync:
+    image: alpine/git:latest
+    container_name: saga-bot-git-sync
+    working_dir: /repo
+    volumes:
+      - .:/repo
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: >
+      sh -c '
+        apk add --no-cache docker-cli docker-cli-compose &&
+        while true; do
+          BEFORE=$(git rev-parse HEAD)
+          git pull --ff-only && AFTER=$(git rev-parse HEAD)
+          if [ "$BEFORE" != "$AFTER" ]; then
+            echo "New commit ($AFTER). Rebuilding..."
+            docker compose up -d --build
+          fi
+          sleep 300
+        done
+      '
+    restart: unless-stopped
