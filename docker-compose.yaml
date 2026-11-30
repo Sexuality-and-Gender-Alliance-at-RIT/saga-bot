@@ -1,0 +1,10 @@
+services:
+  saga-bot:
+    build: .
+    container_name: saga-bot
+    restart: unless-stopped
+    stop_signal: SIGINT
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
