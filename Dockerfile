@@ -11,6 +11,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY main.py .
+COPY utils.py
 COPY cogs/ ./cogs/
 
 RUN mkdir -p /app/data && chown -R botuser:botuser /app
