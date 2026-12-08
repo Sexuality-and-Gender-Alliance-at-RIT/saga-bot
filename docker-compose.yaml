@@ -1,36 +1,12 @@
 services:
   saga-bot:
-    build: .
+    image: ghcr.io/sexuality-and-gender-alliance-at-rit/saga-bot:latest
     container_name: saga-bot
     restart: unless-stopped
     stop_signal: SIGINT
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
     env_file:
       - .env
     volumes:
       - ./data:/app/data
-      - ./cogs:/app/cogs
-
-  sbot-git-sync:
-    image: alpine/git:latest
-    container_name: saga-bot-git-sync
-    working_dir: /repo
-    entrypoint: ["/bin/sh", "-c"]
-    volumes:
-      - .:/repo
-      - /var/run/docker.sock:/var/run/docker.sock
-    command:
-      - |
-        apk add --no-cache docker-cli docker-cli-compose
-        git config --global --add safe.directory /repo
-        while true; do
-          BEFORE=$(git rev-parse HEAD)
-          if git pull --ff-only; then
-            AFTER=$(git rev-parse HEAD)
-            if [ "$$BEFORE" != "$$AFTER" ]; then
-              echo "New commit ($$AFTER). Rebuilding saga discord bot..."
-              docker compose -p saga-bot up -d --build --no-deps saga-bot
-            fi
-          fi
-          sleep 300
-        done
-    restart: unless-stopped
